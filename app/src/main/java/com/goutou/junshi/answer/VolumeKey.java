@@ -85,7 +85,17 @@ public final class VolumeKey {
             return true; // keep holding: do not let the volume panel appear
         }
         long now = System.currentTimeMillis();
+        // A second press inside the debounce window dumps the page structure instead of answering:
+        // exam pages do not always show the floating button, so this is how they get inspected.
         if (now - lastFire < DEBOUNCE_MS) {
+            Logx.i("volume key: dump page structure (double press)");
+            Ui.run(new Runnable() {
+                @Override
+                public void run() {
+                    Engine.dumpCurrentPage();
+                }
+            });
+            lastFire = 0;
             return true;
         }
         lastFire = now;

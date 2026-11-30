@@ -152,8 +152,12 @@ check('blanks written', document.getElementById('my-content882-2').value === '�
     document.getElementById('my-content882-2').value);
 check('blank answer field', document.getElementById('answer882').value === '封装|继承|多态',
     document.getElementById('answer882').value);
-check('judge true picked', document.getElementById('answer883').value === 'A',
+check('judge true picked', document.getElementById('answer883').value === 'true',
     document.getElementById('answer883').value);
+check('judge option marked',
+    !!(document.querySelector('#question883 .trueOrFalse')
+       && document.querySelector('#question883 .trueOrFalse').className.indexOf('on') >= 0),
+    String(document.querySelector('#question883 .trueOrFalse') && document.querySelector('#question883 .trueOrFalse').className));
 check('multi A checked', document.querySelector('input[name="c884"][value="A"]').checked === true);
 check('multi C checked', document.querySelector('input[name="c884"][value="C"]').checked === true);
 check('multi D unchecked', document.querySelector('input[name="c884"][value="D"]').checked === false);

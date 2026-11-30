@@ -817,15 +817,8 @@
             || document.querySelector('input[name="answers' + qid + '"]');
     }
 
-    function readChoiceState(el, qid) {
-        var hidden = answerField(qid);
-        if (hidden && hidden.value) {
-            var raw = String(hidden.value).trim();
-            // True/false pages store the option value, not the letter.
-            if (/^true$/i.test(raw)) return 'A';
-            if (/^false$/i.test(raw)) return 'B';
-            return raw;
-        }
+    /** Only what the page shows as selected: classes and checked inputs. */
+    function readVisibleChoice(el) {
         var picked = '';
         var checked = nodes(el, '.dxchecked,.checked,.on,.cur,.selected,input:checked');
         if (checked.length > 0) {
@@ -839,6 +832,20 @@
             });
         }
         return picked;
+    }
+
+    function readChoiceState(el, qid) {
+        var picked = readVisibleChoice(el);
+        if (picked) return picked;
+        var hidden = answerField(qid);
+        if (hidden && hidden.value) {
+            var raw = String(hidden.value).trim();
+            // True/false pages store the option value, not the letter.
+            if (/^true$/i.test(raw)) return 'A';
+            if (/^false$/i.test(raw)) return 'B';
+            return raw;
+        }
+        return '';
     }
 
     function setChoiceClass(node, on) {
@@ -873,6 +880,9 @@
         if (o) return o;
         var c = attr(n, 'choice_name');
         if (c) return c;
+        // Exam pages keep the value in name="true|false"; the letter lives in a child .No span.
+        var nm = attr(n, 'name');
+        if (nm && !/^answer\d+$/i.test(nm)) return nm;
         return keyOf(n);
     }
 
@@ -934,10 +944,12 @@
             }
             if (mouse(row || node)) clicked++;
         }
-        var observed = readChoiceState(el, qid).toUpperCase();
+        var observed = readVisibleChoice(el).toUpperCase();
         if (observed !== letters) {
+            // The click did not take (or the page rebuilt the row): mark the page's own class and
+            // write the value the page expects.
             forceChoice(el, qid, letters);
-            observed = readChoiceState(el, qid).toUpperCase();
+            observed = readVisibleChoice(el).toUpperCase();
         }
         return clicked > 0 || observed === letters;
     }
