@@ -253,6 +253,59 @@
         return out;
     }
 
+    /**
+     * One entry per blank, in page order.
+     *
+     * <p>学习通 renders each blank as {@code .editorItem[blankobj=N][data-editorindex=N-1]} holding a
+     * rich-text editor; that editor also contains a hidden textarea, so counting both surfaces
+     * reported a five-blank question as ten and the answer was split wrongly.</p>
+     */
+    function blankHosts(el, qid) {
+        var wraps = nodes(el, '.editorItem,[data-itemid],[data-editorindex],[blankobj]');
+        var out = [];
+        for (var i = 0; i < wraps.length; i++) {
+            var nested = false;
+            for (var j = 0; j < wraps.length; j++) {
+                if (i !== j && wraps[j].contains && wraps[j].contains(wraps[i])) {
+                    nested = true;
+                    break;
+                }
+            }
+            if (!nested) {
+                out.push(wraps[i]);
+            }
+        }
+        if (out.length > 0) {
+            out.sort(function (a, b) {
+                var ia = parseInt(attr(a, 'data-editorindex') || attr(a, 'blankobj'), 10);
+                var ib = parseInt(attr(b, 'data-editorindex') || attr(b, 'blankobj'), 10);
+                if (isNaN(ia) || isNaN(ib) || ia === ib) {
+                    return 0;
+                }
+                return ia - ib;
+            });
+            return out;
+        }
+        var areas = nodes(el, 'textarea[id^="my-content' + (qid || '') + '-"],'
+            + 'textarea[name^="answer' + (qid || '') + '"]');
+        if (areas.length > 0) {
+            return areas;
+        }
+        return nodes(el, 'textarea');
+    }
+
+    /** How many blanks currently hold text, for the verify log. */
+    function blanksFilled(el, qid) {
+        var hosts = blankHosts(el, qid);
+        var filled = 0;
+        for (var i = 0; i < hosts.length; i++) {
+            if (readEditorText(hosts[i])) {
+                filled++;
+            }
+        }
+        return filled + '/' + hosts.length;
+    }
+
     function blanksOf(el, qid) {
         var count = 0;
         var bn = el.querySelector('input[name="blankNum' + qid + '"]');
@@ -268,9 +321,9 @@
                 }
             }
         }
-        // Only real input surfaces count; the hidden "answer<qid>" field is not a blank.
-        var areas = nodes(el, 'textarea[id^="my-content' + (qid || '') + '"],.editorItem');
-        if (areas.length > count) count = areas.length;
+        // One host per blank: the editor wrapper already contains the textarea it renders into.
+        var hosts = blankHosts(el, qid);
+        if (hosts.length > count) count = hosts.length;
         return count;
     }
 
@@ -966,21 +1019,135 @@
         var text = String(answer === undefined || answer === null ? '' : answer);
         if (!text) return false;
         var parts = essay ? [text] : text.split('|');
-        var areas = nodes(el, '.editorItem,textarea[id^="my-content' + qid + '-"],'
-            + 'textarea[name^="answer' + qid + '"],div[contenteditable="true"],iframe[id^="ueditor_"]');
-        if (areas.length === 0) {
-            areas = nodes(el, 'textarea');
-        }
+        var areas = essay
+            ? nodes(el, '.editorItem,[data-itemid],iframe[id^="ueditor_"],div[contenteditable="true"],textarea')
+            : blankHosts(el, qid);
         var okCount = 0;
         for (var i = 0; i < parts.length && i < areas.length; i++) {
             if (writeIntoEditor(areas[i], parts[i])) {
                 okCount++;
             }
         }
+        // The page re-renders the placeholder after our write, so sweep now and again a few times.
+        nukePlaceholder(el);
+        killPlaceholderPseudo();
+        [250, 700, 1400].forEach(function (delay) {
+            setTimeout(function () {
+                try {
+                    nukePlaceholder(el);
+                } catch (e11) { /* ignore */ }
+            }, delay);
+        });
         var hiddenA = document.getElementById('answer' + qid);
         if (hiddenA) setValue(hiddenA, essay ? text : parts.join('|'));
         syncPage(el, qid);
         return okCount > 0;
+    }
+
+    /**
+     * Hides the placeholder text wherever it lives.
+     *
+     * <p>学习通 paints 「请输入答案」 behind the editable area; because the answer is drawn on top and
+     * starts at the same x, only the placeholder's tail stays visible ("传染源" + "答案"). Removing
+     * every leaf whose text is exactly the placeholder covers all the shapes seen so far.</p>
+     */
+    /** Drops ::before/::after placeholder content that a DOM sweep cannot reach. */
+    function killPlaceholderPseudo() {
+        try {
+            if (document.getElementById('lumen-ph-style')) {
+                return;
+            }
+            var st = document.createElement('style');
+            st.id = 'lumen-ph-style';
+            // 学习通 paints 「请输入答案」 with a ::before on the editor wrapper, so the text is not in
+            // the DOM at all and every node-based sweep missed it.
+            st.textContent = '.ans-editor-body::before,.ans-editor-body::after,'
+                + '[class*="ans-editor"]::before,[class*="ans-editor"]::after,'
+                + '.editorItem::before,.editorItem::after,'
+                + '[class*="placeholder"]::before,[class*="placeholder"]::after,'
+                + '[class*="Placeholder"]::before,[class*="Placeholder"]::after{content:none!important}';
+            (document.head || document.documentElement).appendChild(st);
+        } catch (e) { /* ignore */ }
+    }
+
+    /** The editor iframe paints 「请输入答案」 with body::before; a stylesheet there removes it. */
+    function killIframePseudo(idoc) {
+        try {
+            if (!idoc || !idoc.head) {
+                return;
+            }
+            if (idoc.getElementById('lumen-ph-style')) {
+                return;
+            }
+            var st = idoc.createElement('style');
+            st.id = 'lumen-ph-style';
+            st.textContent = 'body::before,body::after,html::before,html::after{content:none!important;'
+                + 'display:none!important}';
+            idoc.head.appendChild(st);
+        } catch (e) { /* ignore */ }
+        try {
+            if (idoc && idoc.body) {
+                var cls = String(idoc.body.className || '');
+                if (/empty|placeholder|blank|show/i.test(cls)) {
+                    var keep = cls.split(/\s+/).filter(function (c) {
+                        return c && !/empty|placeholder|blank|show/i.test(c);
+                    });
+                    idoc.body.className = keep.join(' ');
+                }
+            }
+        } catch (e2) { /* ignore */ }
+    }
+
+    function nukePlaceholder(host) {
+        var marks = ['\u8bf7\u8f93\u5165\u7b54\u6848'];
+        function sweep(root) {
+            if (!root || !root.querySelectorAll) {
+                return;
+            }
+            var all = root.querySelectorAll('*');
+            for (var i = 0; i < all.length; i++) {
+                var el = all[i];
+                if (el.children && el.children.length > 0) {
+                    continue;
+                }
+                var tx = String(el.textContent || '').replace(/\s+/g, '');
+                if (marks.indexOf(tx) >= 0) {
+                    try {
+                        el.style.display = 'none';
+                        el.style.visibility = 'hidden';
+                    } catch (e1) { /* ignore */ }
+                }
+            }
+        }
+        try {
+            sweep(host);
+            // Every iframe, not just the first: the placeholder can live in a second, hidden editor.
+            var frames = host.querySelectorAll ? host.querySelectorAll('iframe') : [];
+            for (var f = 0; f < frames.length; f++) {
+                var doc = null;
+                try {
+                    doc = frames[f].contentDocument;
+                } catch (e2) {
+                    doc = null;
+                }
+                if (doc) {
+                    sweep(doc.documentElement);
+                }
+            }
+        } catch (e3) { /* ignore */ }
+    }
+
+    /** Hides UEditor's own placeholder layer, which otherwise floats above the written text. */
+    function scrubPlaceholder(host) {
+        try {
+            var nodes = host.querySelectorAll('.edui-placeholder,.edui-editor-placeholder,'
+                + '[class*="placeholder"]');
+            for (var i = 0; i < nodes.length; i++) {
+                if (nodes[i].className && /place/i.test(String(nodes[i].className))) {
+                    nodes[i].style.display = 'none';
+                }
+            }
+        } catch (e) { /* ignore */ }
     }
 
     function writeIntoEditor(host, value) {
@@ -994,6 +1161,8 @@
                 try {
                     if (ed.fireEvent) ed.fireEvent('contentchange');
                 } catch (e1) { /* ignore */ }
+                scrubPlaceholder(host);
+                nukePlaceholder(host);
                 return true;
             }
             var ifr = host.tagName === 'IFRAME' ? host : (host.querySelector && host.querySelector('iframe'));
@@ -1001,18 +1170,119 @@
                 var idoc = null;
                 try { idoc = ifr.contentDocument; } catch (e2) { idoc = null; }
                 if (idoc && idoc.body) {
+                    killIframePseudo(idoc);
+                    // Typing through the document's own editing command makes the page treat this as
+                    // user input: the placeholder layer clears itself instead of staying behind.
+                    var typed = false;
+                    try {
+                        idoc.body.focus();
+                        var sel = idoc.getSelection ? idoc.getSelection() : idoc.defaultView.getSelection();
+                        var range = idoc.createRange();
+                        range.selectNodeContents(idoc.body);
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                        typed = idoc.execCommand('insertText', false, String(value));
+                    } catch (e9) {
+                        typed = false;
+                    }
+                    if (typed && String(idoc.body.textContent || '').indexOf(String(value)) >= 0) {
+                        scrubPlaceholder(host);
+                        nukePlaceholder(host);
+                        return true;
+                    }
                     idoc.body.innerHTML = toHtml(value);
                     try {
                         idoc.body.dispatchEvent(new Event('input', {bubbles: true}));
                     } catch (e3) { /* ignore */ }
+                    // 学习通 paints "请输入答案" inside the body and only hides it on focus, so the
+                    // placeholder stays glued to the answer unless it is removed here.
+                    try {
+                        var inner = idoc.querySelectorAll('[style*="color:#ccc"],[style*="color: #ccc"],'
+                            + '[class*="placeholder"],[class*="Placeholder"]');
+                        for (var k2 = 0; k2 < inner.length; k2++) {
+                            if (inner[k2].parentNode) {
+                                inner[k2].parentNode.removeChild(inner[k2]);
+                            }
+                        }
+                    } catch (e5) { /* ignore */ }
+                    // The placeholder overlay only hides once the editor is focused; focus the
+                    // iframe element (what the page listens to) and the body inside it.
+                    try {
+                        ifr.focus();
+                    } catch (e6) { /* ignore */ }
+                    try {
+                        idoc.body.focus();
+                    } catch (e7) { /* ignore */ }
+                    try {
+                        idoc.body.dispatchEvent(new Event('focusin', {bubbles: true}));
+                        idoc.body.dispatchEvent(new Event('focus', {bubbles: false}));
+                    } catch (e8) { /* ignore */ }
+                    // The placeholder layer refreshes on real pointer input; synthetics are the last
+                    // lever we have (values are already correct, this is only about the ghost text).
+                    try {
+                        var seq = ['mousedown', 'mouseup', 'click'];
+                        for (var q = 0; q < seq.length; q++) {
+                            var ev = new MouseEvent(seq[q], {
+                                bubbles: true, cancelable: true, view: window,
+                                clientX: 5, clientY: 5
+                            });
+                            ifr.dispatchEvent(ev);
+                            idoc.body.dispatchEvent(ev);
+                        }
+                    } catch (e10) { /* ignore */ }
+                    // The editor mirrors its value into a native textarea; that field carries
+                    // placeholder="请输入答案", and a native placeholder is drawn by the compositor —
+                    // invisible to any DOM sweep. Fill it and drop the attribute.
+                    try {
+                        var mirrors = host.querySelectorAll('textarea,input');
+                        for (var mm = 0; mm < mirrors.length; mm++) {
+                            var f = mirrors[mm];
+                            if (f.type && f.type !== 'text' && f.type !== 'hidden') {
+                                continue;
+                            }
+                            try {
+                                setValue(f, value);
+                            } catch (e12) { /* ignore */ }
+                            try {
+                                if (f.getAttribute('placeholder')) {
+                                    f.setAttribute('placeholder', '');
+                                    f.removeAttribute('placeholder');
+                                }
+                            } catch (e13) { /* ignore */ }
+                        }
+                    } catch (e14) { /* ignore */ }
+                    scrubPlaceholder(host);
+                    nukePlaceholder(host);
                     return true;
                 }
             }
             var editable = host.querySelector
-                && host.querySelector('[contenteditable="true"],.edui-body,.edui-body-container');
+                && host.querySelector('[contenteditable="true"],.edui-body,.edui-body-container,.ans-editor-body');
             if (editable) {
+                // These editors paint a placeholder span inside the body; replacing innerHTML alone
+                // left its tail glued to the answer ("易感人群案"), so drop it explicitly.
+                var ph = editable.querySelectorAll(
+                    '[style*="color:#ccc"],[style*="color: #ccc"],.placeholder,.ans-editor-placeholder,.edui-placeholder');
+                for (var k = 0; k < ph.length; k++) {
+                    if (ph[k].parentNode) {
+                        ph[k].parentNode.removeChild(ph[k]);
+                    }
+                }
                 editable.innerHTML = toHtml(value);
                 fire(editable, 'input');
+                // The editor keeps its value in a hidden textarea as well; keep both in sync so the
+                // page saves what it shows.
+                var model = host.querySelector
+                    && host.querySelector('textarea,input[type="hidden"],.ans-editor-value');
+                if (model && model !== editable && !model.classList.contains('x-component')) {
+                    try {
+                        if (model.tagName === 'TEXTAREA' || model.tagName === 'INPUT') {
+                            setValue(model, value);
+                        } else {
+                            model.innerHTML = toHtml(value);
+                        }
+                    } catch (e4) { /* ignore */ }
+                }
                 return true;
             }
             if (host.tagName === 'TEXTAREA' || host.tagName === 'INPUT') {
@@ -1025,8 +1295,31 @@
         }
     }
 
-    /** Finds the UEditor instance that owns {@code host} (学习通 keeps them in window.$EDITORUI). */
+    /**
+     * Finds the UEditor instance that owns {@code host}.
+     *
+     * <p>学习通 uses two registries: {@code window.$EDITORUI} on the self-test pages and the stock
+     * {@code UE.instants} (keyed by the {@code edui<N>} container id) on exam papers.</p>
+     */
     function ueditorOf(host) {
+        var stock = window.UE && window.UE.instants;
+        if (stock) {
+            for (var id in stock) {
+                if (!Object.prototype.hasOwnProperty.call(stock, id)) continue;
+                var inst = stock[id];
+                if (!inst) continue;
+                try {
+                    if (inst.container && (host === inst.container || host.contains(inst.container))) {
+                        return inst;
+                    }
+                } catch (e1) { /* ignore */ }
+                try {
+                    if (inst.iframe && host.contains(inst.iframe)) {
+                        return inst;
+                    }
+                } catch (e2) { /* ignore */ }
+            }
+        }
         try {
             var map = window.$EDITORUI;
             if (!map) return null;
@@ -1118,7 +1411,12 @@
                     written = applyChoice(entry.el, entry.qid, a.answer);
                 }
                 var state = a.type === 2 ? '' : readChoiceState(entry.el, entry.qid);
-                res.push(a.qid + ':' + (written ? 'written' : 'fail') + (state ? '/' + state : ''));
+                var extra = '';
+                if (a.type === 2) {
+                    extra = '[' + blanksFilled(entry.el, entry.qid) + ']';
+                }
+                res.push(a.qid + ':' + (written ? 'written' : 'fail') + extra
+                    + (state ? '/' + state : ''));
                 pending.push(a.qid);
             });
         } catch (e) {
@@ -1138,6 +1436,11 @@
                                 // Essay questions have no choice state: report the editor content.
                                 var t = readEditorText(list2[i].el);
                                 st = t ? ('editor:' + t.length + '字') : 'editor:空';
+                                // Blank questions are several editors: report how many are filled.
+                                var bf = blanksFilled(list2[i].el, qid);
+                                if (bf.indexOf('/') > 0 && bf.charAt(0) !== '0') {
+                                    st = 'blanks:' + bf;
+                                }
                             }
                             out.push(qid + ':' + st);
                             return;

@@ -51,6 +51,46 @@ const PAGE = `<!DOCTYPE html><html><body>
   <input type="hidden" id="answer882" value=""/>
 </div>
 
+
+<div class="questionLi" id="question886">
+  <input type="hidden" name="questionId" value="886"/>
+  <input type="hidden" name="type886" value="2"/>
+  <h3 class="tit">5.【填空题】传染病流行的三个基本环节是（）、（）和（），预防措施包括管理（）、切断（）</h3>
+  <input type="hidden" name="blankNum886" value="5"/>
+  <div class="completionList">
+    <div><span class="grayTit">第1空</span>
+      <div class="jdt editorItem" data-itemid="886-1" blankobj="1" data-editorindex="0">
+        <div id="ananas-editor-answer886-1"><div contenteditable="true" class="ans-editor-body"></div></div>
+        <textarea id="my-content886-1" style="display:none"></textarea>
+      </div>
+    </div>
+    <div><span class="grayTit">第2空</span>
+      <div class="jdt editorItem" data-itemid="886-2" blankobj="2" data-editorindex="1">
+        <div id="ananas-editor-answer886-2"><div contenteditable="true" class="ans-editor-body"></div></div>
+        <textarea id="my-content886-2" style="display:none"></textarea>
+      </div>
+    </div>
+    <div><span class="grayTit">第3空</span>
+      <div class="jdt editorItem" data-itemid="886-3" blankobj="3" data-editorindex="2">
+        <div id="ananas-editor-answer886-3"><div contenteditable="true" class="ans-editor-body"></div></div>
+        <textarea id="my-content886-3" style="display:none"></textarea>
+      </div>
+    </div>
+    <div><span class="grayTit">第4空</span>
+      <div class="jdt editorItem" data-itemid="886-4" blankobj="4" data-editorindex="3">
+        <div id="ananas-editor-answer886-4"><div contenteditable="true" class="ans-editor-body"></div></div>
+        <textarea id="my-content886-4" style="display:none"></textarea>
+      </div>
+    </div>
+    <div><span class="grayTit">第5空</span>
+      <div class="jdt editorItem" data-itemid="886-5" blankobj="5" data-editorindex="4">
+        <div id="ananas-editor-answer886-5"><div contenteditable="true" class="ans-editor-body"></div></div>
+        <textarea id="my-content886-5" style="display:none"></textarea>
+      </div>
+    </div>
+  </div>
+  <input type="hidden" id="answer886" value=""/>
+</div>
 <div class="questionLi" id="question883">
   <input type="hidden" name="questionId" value="883"/>
   <input type="hidden" name="type883" value="3"/>
@@ -106,13 +146,14 @@ check('ping sees questions', window.__lumen.ping() === 'QUESTIONS', window.__lum
 console.log('probe: scan');
 const scan = JSON.parse(window.__lumen.scan());
 check('scan ok', scan.ok === 1, JSON.stringify(scan).slice(0, 200));
-check('scan found 5 questions', scan.items.length === 5, scan.items.length);
+check('scan found 6 questions', scan.items.length === 6, scan.items.length);
 const byId = Object.fromEntries(scan.items.map(q => [q.qid, q]));
 check('q881 stem cleaned', /访问修饰符/.test(byId['881'].stem), byId['881'].stem);
 check('q881 type 0', byId['881'].type === 0, byId['881'].type);
 check('q881 has 4 options', byId['881'].options.length === 4, byId['881'].options.length);
 check('q881 option text', byId['881'].options[2].t === 'private', byId['881'].options[2].t);
 check('q882 blanks = 3', byId['882'].blanks === 3, byId['882'].blanks);
+check('q886 blanks = 5 (editorItem owns its inner textarea)', byId['886'].blanks === 5, byId['886'].blanks);
 check('q883 judge type', byId['883'].type === 3, byId['883'].type);
 check('q884 multi type', byId['884'].type === 1, byId['884'].type);
 check('text question has no image flag', !byId['881'].img, byId['881'].img);
@@ -139,17 +180,27 @@ const payload = JSON.stringify({
         {qid: '881', type: 0, answer: 'C'},
         {qid: '882', type: 2, answer: '封装|继承|多态'},
         {qid: '883', type: 3, answer: 'A'},
-        {qid: '884', type: 1, answer: 'ABC'}
+        {qid: '884', type: 1, answer: 'ABC'},
+        {qid: '886', type: 2, answer: '传染源|传播途径|易感人群|传染源|传播途径'}
     ]
 });
 const filled = JSON.parse(window.__lumen.fill(payload));
 check('fill ok', filled.ok === 1, JSON.stringify(filled).slice(0, 200));
-check('fill wrote 4', filled.res.length === 4, JSON.stringify(filled.res));
+check('fill wrote 5', filled.res.length === 5, JSON.stringify(filled.res));
 check('single choice checked', document.querySelector('input[value="C"]').checked === true);
 check('single answer field', document.getElementById('answer881').value === 'C',
     document.getElementById('answer881').value);
 check('blanks written', document.getElementById('my-content882-2').value === '继承',
     document.getElementById('my-content882-2').value);
+
+// Each blank is its own editor: the five parts must land in five different editors, in order.
+const editors886 = [...document.querySelectorAll('#question886 .ans-editor-body')]
+    .map(el => el.textContent.trim());
+check('q886 five editors filled in order',
+    JSON.stringify(editors886) === JSON.stringify(['传染源', '传播途径', '易感人群', '传染源', '传播途径']),
+    JSON.stringify(editors886));
+check('q886 blank summary', filled.res.some(r => r.indexOf('886:written[5/5]') === 0),
+    JSON.stringify(filled.res));
 check('blank answer field', document.getElementById('answer882').value === '封装|继承|多态',
     document.getElementById('answer882').value);
 check('judge true picked', document.getElementById('answer883').value === 'true',

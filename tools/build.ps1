@@ -193,7 +193,7 @@ if (Test-Path $zipalign) {
     Copy-Item $baseApk $aligned -Force
 }
 
-$version = '1.0.0'
+$version = '1.0.3'
 $outApk = Join-Path $dist "GouTouJunShi-$version.apk"
 
 if ($SkipSign) {
