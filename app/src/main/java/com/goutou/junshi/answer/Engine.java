@@ -210,15 +210,25 @@ public final class Engine {
             Logx.i("answer: manual mode, page loaded and left untouched");
             return;
         }
-        requestScan(web, true);
+        requestScan(web, true, false);
     }
 
     /** Entry point of the floating button / manual search. */
     public static void scanCurrent(WebRef web) {
-        requestScan(web, false);
+        requestScan(web, false, false);
     }
 
-    private static void requestScan(final WebRef web, final boolean auto) {
+    /**
+     * Volume-up key: ask the AI model again for the questions on this page.
+     *
+     * <p>Works like a normal scan, but the lookup bypasses the result cache and the question
+     * banks, so a fresh AI answer is requested and written over the previous one.</p>
+     */
+    public static void reaskCurrent(WebRef web) {
+        requestScan(web, false, true);
+    }
+
+    private static void requestScan(final WebRef web, final boolean auto, final boolean reask) {
         int id = web.id();
         long now = System.currentTimeMillis();
         synchronized (LAST_OP) {
@@ -247,7 +257,7 @@ public final class Engine {
             web.eval("(function(){try{var r=" + JSONObject.quote(cfg.probeRules)
                     + ";if(r&&window.__lumen&&__lumen.setRules){__lumen.setRules(r);}}catch(e){}})()", null);
         }
-        Ui.later(new StartScan(web, auto), 600L);
+        Ui.later(new StartScan(web, auto, reask), 600L);
     }
 
     /** Writes the scan result to the log; also the only place stems are visible outside the UI. */
@@ -264,9 +274,15 @@ public final class Engine {
         Logx.i(sb.toString());
     }
 
-    private static void handleScan(final WebRef web, String json, final boolean auto) {
+    private static void handleScan(final WebRef web, String json, final boolean auto, final boolean reask) {
         final java.util.List<Question> questions = parse(json);
         final Cfg.Snapshot cfg = Cfg.get();
+        if (reask && !cfg.aiOn) {
+            Ball.idle();
+            Ui.toast("Lumen：AI 兜底未开启，无法重新请求");
+            Logx.w("answer: re-ask ignored, AI fallback is off");
+            return;
+        }
         if (questions.isEmpty()) {
             Ball.miss();
             dumpOnFailure(web, "scan empty");
@@ -280,7 +296,7 @@ public final class Engine {
         if (cfg.debugDump) {
             web.eval(Js.DUMP, new Dumped());
         }
-        if (!cfg.bankAnswer && !cfg.aiOn && !VisionBank.configured(cfg)) {
+        if (!reask && !cfg.bankAnswer && !cfg.aiOn && !VisionBank.configured(cfg)) {
             // Both sources are off: only extraction was asked for.
             StringBuilder sb = new StringBuilder("题库与 AI 都已关闭（设置里可开启）：");
             int limit = Math.min(questions.size(), 2);
@@ -301,7 +317,11 @@ public final class Engine {
             return;
         }
         Ball.busy();
-        IO.execute(new ResolveTask(web, questions, auto, cfg));
+        if (reask) {
+            Logx.i("answer: re-ask — bypassing cache and banks, asking AI again");
+            Ui.toast("Lumen：重新向 AI 请求…");
+        }
+        IO.execute(new ResolveTask(web, questions, auto, cfg, reask));
     }
 
     /** Resolves every question off the UI thread, then publishes the result back on it. */
@@ -310,12 +330,15 @@ public final class Engine {
         private final java.util.List<Question> questions;
         private final boolean auto;
         private final Cfg.Snapshot cfg;
+        private final boolean reask;
 
-        ResolveTask(WebRef web, java.util.List<Question> questions, boolean auto, Cfg.Snapshot cfg) {
+        ResolveTask(WebRef web, java.util.List<Question> questions, boolean auto, Cfg.Snapshot cfg,
+                    boolean reask) {
             this.web = web;
             this.questions = questions;
             this.auto = auto;
             this.cfg = cfg;
+            this.reask = reask;
         }
 
         @Override
@@ -350,7 +373,7 @@ public final class Engine {
                 }
                 Bank.Result r;
                 try {
-                    r = Bank.lookup(q, cfg);
+                    r = Bank.lookup(q, cfg, reask);
                 } catch (Throwable t) {
                     Logx.e("answer: lookup failed", t);
                     r = null;
@@ -434,25 +457,29 @@ public final class Engine {
     private static final class StartScan implements Runnable {
         private final WebRef web;
         private final boolean auto;
+        private final boolean reask;
 
-        StartScan(WebRef web, boolean auto) {
+        StartScan(WebRef web, boolean auto, boolean reask) {
             this.web = web;
             this.auto = auto;
+            this.reask = reask;
         }
 
         @Override
         public void run() {
-            web.eval("(window.__lumen?__lumen.ping():'NONE')", new Ping(web, auto));
+            web.eval("(window.__lumen?__lumen.ping():'NONE')", new Ping(web, auto, reask));
         }
     }
 
     private static final class Ping implements WebRef.JsResult {
         private final WebRef web;
         private final boolean auto;
+        private final boolean reask;
 
-        Ping(WebRef web, boolean auto) {
+        Ping(WebRef web, boolean auto, boolean reask) {
             this.web = web;
             this.auto = auto;
+            this.reask = reask;
         }
 
         @Override
@@ -463,22 +490,24 @@ public final class Engine {
                 requestBlind(web, auto);
                 return;
             }
-            web.eval("__lumen.scan()", new Scanned(web, auto));
+            web.eval("__lumen.scan()", new Scanned(web, auto, reask));
         }
     }
 
     private static final class Scanned implements WebRef.JsResult {
         private final WebRef web;
         private final boolean auto;
+        private final boolean reask;
 
-        Scanned(WebRef web, boolean auto) {
+        Scanned(WebRef web, boolean auto, boolean reask) {
             this.web = web;
             this.auto = auto;
+            this.reask = reask;
         }
 
         @Override
         public void onValue(String scanned) {
-            handleScan(web, unquote(scanned), auto);
+            handleScan(web, unquote(scanned), auto, reask);
         }
     }
 

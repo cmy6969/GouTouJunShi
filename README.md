@@ -3,11 +3,13 @@
 一个只作用于「学习通」（`com.chaoxing.mobile`）的 Xposed 模块，内部代号 **Lumen**。提供题库/AI 自动答题、检测器对抗、开屏广告拦截和设置界面。适用于已解锁 Xposed/LSPosed 环境、并仅用于个人学习辅助的场景。
 
 - 包名：`com.goutou.junshi`
-- 版本：1.4.0（versionCode 11）
+- 版本：1.5.0（versionCode 12）
 - 作用域：仅 `com.chaoxing.mobile`
 - 要求：Android 8.0+（minSdk 26），Xposed API 82+（LSPosed 等）
 
 
+> 1.5.0 变更：**音量加键 = 重新向 AI 请求**。在答题页按音量＋ 会忽略结果缓存、跳过题库（AXE/本地/自定义），直接让 AI 模型重新回答当前页题目并用新答案覆盖填写；音量− 仍是原来的答题键。若把 `volume_key` 设为 `up`/`both`，音量＋ 仍按答题键处理。相关日志：`volume key: re-ask AI current page`、`answer: re-ask — bypassing cache and banks, asking AI again`、`ai: re-ask hit <qid>`。
+>
 > 1.4.0 变更：选择题改为**模拟真实用户触屏点击**——答题前页面先给出每个待选选项的可点击区域（`__lumen.tapPlan()`），原生侧在 WebView 上注入 `SOURCE_TOUCHSCREEN` 的 `MotionEvent`（DOWN → 55-95ms 后 UP，落点为选项框中心加小范围随机抖动），经 WebView 自己的触摸分发链路产生受信任的 pointer/touch/click 事件；之后仍由 `fill()` 回读校验，触摸没点中的选项再由脚本模拟点击兜底。开关为 `answer.touch_tap`（默认开，设置页「触屏点击选项（更接近真人）」）。
 >
 > 1.3.0 变更：修复页面结构诊断——原 `Js.DUMP` 拼接字符串多了一个 `}`，脚本解析失败导致自动导出/双击音量键导出永远返回 `null`；现在结构报告改由 `probe.js` 的 `__lumen.diag()` 生成（复用扫描同一套识别逻辑），`Js.DUMP` 只保留一行调用，并加入回归测试验证该表达式可解析。同时修复：`answerField()` 不再误匹配同名的选项 radio；iframe 内的 `<label for>` 改用所属文档查找；单选改选时不再对旧 radio 做无效点击；重装/清数据后设置页采纳学习通配置会同步写回本地；`__lumen` 版本升至 v4 并允许同页重新注入。
@@ -29,7 +31,7 @@
 - 支持单选、多选、判断、填空，以及简答/论述/计算题。
 - 自动答题通过**模拟用户操作**完成：选择题优先用**真实触屏事件**——原生侧向 WebView 注入 `MotionEvent`（`SOURCE_TOUCHSCREEN`，DOWN/UP 间隔 55–95ms，落点在选项框中心带随机偏移），由 WebView 的触摸分发链路产生受信任的 pointer/touch/click；注入失败或某个选项没被选中时再回退到脚本模拟点击（pointer/mouse 按下抬起 + click）。填空与简答题模拟聚焦、全选并通过编辑命令键入文本。两种方式都只由页面自身的点击/输入处理逻辑更新状态，不直接写隐藏字段或选中类名；已有选项会被再次点击取消，已选中的不会重复点击。填完后回读校验；「自动下一题」可开，整卷提交仍需手动确认。
 - **页面改版自动适配**：题目容器、选项、题型优先从原生控件（`input[type=radio|checkbox]`、`textarea`、`contenteditable`）和隐藏字段锚点（`questionId` / `type<id>` / `qid`）识别，类名选择器只是补充信号；选项的选中状态除了常见 class 与 `input:checked`，还会从一次点击引起的 DOM 变化中自动学习新类名；选择器规则可以在运行时下发（`answer.probe_rules`），改版时不必重装模块。
-- 悬浮球「答」：点击答当前页；长按切换自动/手动模式。音量键可绑定为答题触发器（同一按键连按两次会导出当前页面结构到日志）。
+- 悬浮球「答」：点击答当前页；长按切换自动/手动模式。音量键可绑定为答题触发器（同一按键连按两次会导出当前页面结构到日志）。**音量＋**：在答题页上重新向 AI 发送请求（忽略缓存与题库，新答案覆盖旧答案），适合对同一道简答/论述题多要几个不同版本。
 - 扫描不到题目或回填失败时会自动把页面结构导出到日志（每 30 秒最多一次）；页面结构无法识别但仍能在正文里看到题型、页面上有原生单选/多选题组时，若配置了视觉模型且开启 `blind_vision`，会截图交给视觉模型并按其给出的字母直接点击选项。
 - 未命中时可查看运行日志定位解析或题库问题。
 
@@ -159,8 +161,8 @@ Android SDK 路径可以通过环境变量 `ANDROID_HOME` / `ANDROID_SDK_ROOT` �
 版本号只在 `app/build.gradle` 维护：
 
 ```groovy
-versionCode 11
-versionName '1.4.0'
+versionCode 12
+versionName '1.5.0'
 ```
 
 ### 发布签名

@@ -82,6 +82,33 @@ public final class Bank {
      * is therefore a valid way to test the AI path with every other source silenced.</p>
      */
     public static Result lookup(Question q, Cfg.Snapshot cfg) {
+        return lookup(q, cfg, false);
+    }
+
+    /**
+     * Looks up one question.
+     *
+     * <p>{@code forceAi} is the “re-ask” path (volume-up key): the cached result is ignored, the
+     * question banks are skipped (they would either hit the same cached answer or waste an AXE
+     * query) and the AI model is asked again for a fresh answer.  The new answer replaces the
+     * cached one.</p>
+     */
+    public static Result lookup(Question q, Cfg.Snapshot cfg, boolean forceAi) {
+        if (forceAi) {
+            if (!cfg.aiOn) {
+                Logx.w("ai: re-ask requested but AI fallback is off (" + q.id + ")");
+                return new Result("", "", "AI 兜底未开启");
+            }
+            AiBank.Hit ai = AiBank.query(q, cfg);
+            if (ai != null && !ai.answer.isEmpty()) {
+                Result fresh = new Result(ai.answer, "AI");
+                remember(q.key(), fresh);
+                Logx.i("ai: re-ask hit " + q.id);
+                return fresh;
+            }
+            Logx.w("ai: re-ask miss " + q.id + " :: " + (ai == null ? "" : ai.note));
+            return new Result("", "", ai == null ? "AI 无响应" : ai.note);
+        }
         String key = q.key();
         synchronized (CACHE) {
             Result hit = CACHE.get(key);
