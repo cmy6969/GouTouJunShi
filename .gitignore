@@ -1,0 +1,25 @@
+# Gradle
+.gradle/
+build/
+local.properties
+kotlin/
+
+# build output
+dist/
+*.apk
+*.idsig
+*.aab
+
+# signing material (never commit)
+keystore.properties
+*.keystore
+*.jks
+*.p12
+
+# tests / tooling
+node_modules/
+.testdeps/
+
+# local notes
+work/
+docs/

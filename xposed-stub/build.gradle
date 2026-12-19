@@ -1,0 +1,24 @@
+// Compile-only Xposed API 82 surface used by the module and its unit tests.
+// It is never packaged into the APK.
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'de.robv.android.xposed'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
