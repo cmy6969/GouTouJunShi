@@ -49,6 +49,8 @@ public final class Cfg {
         /** Volume-key trigger: {@code off} / {@code down} / {@code up} / {@code both}. */
         public final String volumeKey;
         public final boolean autoFill;        public final boolean autoNext;
+        /** Tap choice options with real MotionEvent touches on the WebView instead of script clicks. */
+        public final boolean touchTap;
         public final boolean ball;
         /** Show toast feedback (answer summary, "no questions on this page", …). */
         public final boolean toastOn;
@@ -112,6 +114,7 @@ public final class Cfg {
             this.volumeKey = anObj == null ? "down" : anObj.optString("volume_key", "down");
             this.autoFill = flag(anObj, "auto_fill", true);
             this.autoNext = flag(anObj, "auto_next", false);
+            this.touchTap = flag(anObj, "touch_tap", true);
             this.ball = flag(anObj, "ball", true);
             this.toastOn = flag(anObj, "toast", true);
             this.debugDump = flag(anObj, "debug_dump", false);
@@ -281,7 +284,7 @@ public final class Cfg {
                 + " ai=" + (s.aiOn ? 1 : 0) + "/" + (s.aiModel.isEmpty() ? "?" : s.aiModel)
                 + " vision=" + (s.visionOn ? 1 : 0) + "/" + (s.visionModel.isEmpty() ? "main" : s.visionModel)
                 + " effort=" + (s.aiEffort.isEmpty() ? "-" : s.aiEffort)
-                + " fill=" + (s.autoFill ? 1 : 0) + " next=" + (s.autoNext ? 1 : 0)
+                + " fill=" + (s.autoFill ? 1 : 0) + " touch=" + (s.touchTap ? 1 : 0) + " next=" + (s.autoNext ? 1 : 0)
                 + " ball=" + (s.ball ? 1 : 0) + " toast=" + (s.toastOn ? 1 : 0)
                 + " shot=" + (s.debugShot ? 1 : 0)
                 + " blind=" + (s.blindVision ? 1 : 0)

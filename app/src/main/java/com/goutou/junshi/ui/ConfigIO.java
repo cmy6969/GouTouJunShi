@@ -44,6 +44,7 @@ public final class ConfigIO {
             answer.put("volume_key", "down");
             answer.put("toast", true);
             answer.put("auto_fill", true);
+            answer.put("touch_tap", true);
             answer.put("auto_next", false);
             answer.put("ball", true);
             answer.put("delay_ms", 900);

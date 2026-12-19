@@ -17,11 +17,11 @@
  */
 (function () {
     'use strict';
-    if (window.__lumen && window.__lumen.v >= 4) {
+    if (window.__lumen && window.__lumen.v >= 5) {
         return 'ok';
     }
 
-    var L = {v: 4, lastError: ''};
+    var L = {v: 5, lastError: ''};
     /** Scroll target remembered by L.frame and used by L.scrollTo (may live in an iframe). */
     var shotCtx = null;
     /** Read-back of the last fill(); kept in this closure so it never becomes a global marker. */
@@ -359,7 +359,7 @@
             var v = attr(inner, 'choice_name') || valueOf(inner);
             if (v) return String(v).replace(/[^A-Za-z]/g, '').slice(0, 3);
         }
-        var label = n.querySelector && n.querySelector('.num,.No,.letter');
+        var label = n.querySelector && n.querySelector('.num,.No,.letter,.holder');
         if (label) {
             var lv = txt(label).replace(/[^A-Za-z]/g, '');
             if (lv) return lv.slice(0, 3);
@@ -2367,6 +2367,91 @@
                 return JSON.stringify({ok: 1, filled: ok});
             }
             return JSON.stringify({ok: 0, err: 'none'});
+        } catch (e) {
+            return JSON.stringify({ok: 0, err: String(e && e.message || e)});
+        }
+    };
+
+    /**
+     * Viewport-relative box (CSS px) of the element a finger should land on for an option.
+     *
+     * Scrolls the element into view first; returns the first click target that actually has a
+     * layout box (the visible label/row, never the off-screen native input).
+     */
+    function tapBox(node) {
+        if (!node) return null;
+        var targets = clickTargetsFor(node);
+        for (var i = 0; i < targets.length; i++) {
+            var el = targets[i];
+            try { reveal(el); } catch (e0) { /* ignore */ }
+            var r = null;
+            try { r = el.getBoundingClientRect(); } catch (e1) { r = null; }
+            if (r && r.width > 0 && r.height > 0) {
+                return {
+                    x: r.left + r.width / 2,
+                    y: r.top + r.height / 2,
+                    w: r.width,
+                    h: r.height
+                };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Plan of native (touch-screen) taps for the choice part of a fill payload.
+     *
+     * The native side dispatches real MotionEvent DOWN/UP at these viewport coordinates, so the
+     * page receives trusted touch events instead of script-generated clicks.  Text questions are
+     * left to fill() (typed input).  Returns {ok, dpr, taps:[{qid,key,x,y,w,h}]} in CSS pixels.
+     */
+    L.tapPlan = function (payload) {
+        try {
+            var data = payload;
+            if (typeof payload === 'string') data = JSON.parse(payload);
+            var list = containers();
+            var taps = [];
+            (data.answers || []).forEach(function (a) {
+                var entry = null;
+                for (var i = 0; i < list.length; i++) {
+                    if (String(list[i].qid) === String(a.qid)) { entry = list[i]; break; }
+                }
+                if (!entry) return;
+                // Mirror fill(): the type field decides; only an unknown type falls back to
+                // inspecting the controls.
+                var tq = a.type === 2 || a.type === 4 || a.type === 5 || a.type === 6
+                    || (a.type < 0 && looksLikeTextQuestion(entry.el));
+                if (tq) return;
+                var letters = normalizeLetters(a.answer);
+                if (!letters) return;
+                var current = normalizeLetters(readVisibleChoice(entry.el));
+                function plan(key) {
+                    var node = optionByKey(entry.el, key);
+                    var box = tapBox(node);
+                    if (!box) return;
+                    taps.push({qid: String(a.qid), key: key, x: box.x, y: box.y, w: box.w, h: box.h});
+                }
+                // Options selected earlier that are not part of the answer (checkboxes only;
+                // a radio cannot be unselected by tapping it).
+                for (var e = 0; e < current.length; e++) {
+                    var extra = current.charAt(e);
+                    if (letters.indexOf(extra) < 0 && !isRadioOption(entry.el, extra)) plan(extra);
+                }
+                // Options that still have to be selected (same rules as applyChoice).
+                for (var j = 0; j < letters.length; j++) {
+                    var want = letters.charAt(j);
+                    if (current.indexOf(want) >= 0) {
+                        if (normalizeLetters(readVisualMarks(entry.el)).indexOf(want) >= 0) continue;
+                        if (!isRadioOption(entry.el, want)) continue;
+                    }
+                    plan(want);
+                }
+            });
+            return JSON.stringify({
+                ok: 1,
+                dpr: window.devicePixelRatio || 1,
+                taps: taps
+            });
         } catch (e) {
             return JSON.stringify({ok: 0, err: String(e && e.message || e)});
         }

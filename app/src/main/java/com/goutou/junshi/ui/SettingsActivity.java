@@ -256,6 +256,8 @@ public final class SettingsActivity extends Activity {
                 "down");
         addSwitch(root, "answer", "auto_fill", "自动填入答案",
                 "识别到题目后模拟用户点击选项、在输入框/编辑器里键入答案（触发页面自身的点击与输入事件，不直接改写页面状态）。");
+        addSwitch(root, "answer", "touch_tap", "触屏点击选项（更接近真人）",
+                "选择题改为向 WebView 注入系统级触摸事件（手指按下/抬起 MotionEvent，带随机落点），页面收到的是受信任的触摸；注入失败时自动回退到脚本点击。填空/简答题仍为键入方式。");
         addSwitch(root, "answer", "auto_next", "自动下一题",
                 "填完答案后自动点击「下一题」。整卷提交永远需要手动确认。");
         addSwitch(root, "answer", "ball", "显示悬浮窗",

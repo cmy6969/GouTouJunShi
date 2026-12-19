@@ -392,7 +392,8 @@ public final class Engine {
                         Ball.miss();
                     }
                     if (autoFill() && resolved > 0) {
-                        Ui.later(new FillTask(web, buildPayload(questions), cfg),
+                        final String payload = buildPayload(questions);
+                        Ui.later(new TapStart(web, payload, cfg),
                                 Math.max(200L, cfg.delayMs / 2));
                     } else if (resolved > 0) {
                         // Nothing to write: do not leave the button stuck in the "busy" colour.
@@ -478,6 +479,144 @@ public final class Engine {
         @Override
         public void onValue(String scanned) {
             handleScan(web, unquote(scanned), auto);
+        }
+    }
+
+    /**
+     * Entry point of the filling phase: choice options are first tapped with real touch events
+     * ({@link Touch}) at the boxes reported by {@code __lumen.tapPlan}; then the normal fill()
+     * runs to verify the state and to type text answers.  When touch tapping is disabled or the
+     * plan is empty, fill() runs alone (script simulation, the previous behaviour).
+     */
+    private static final class TapStart implements Runnable {
+        private final WebRef web;
+        private final String payload;
+        private final Cfg.Snapshot cfg;
+
+        TapStart(WebRef web, String payload, Cfg.Snapshot cfg) {
+            this.web = web;
+            this.payload = payload;
+            this.cfg = cfg;
+        }
+
+        @Override
+        public void run() {
+            if (cfg.touchTap && web.raw() instanceof android.view.View) {
+                web.eval("(window.__lumen&&__lumen.tapPlan?__lumen.tapPlan("
+                        + JSONObject.quote(payload) + "):'')", new TapPlanned(web, payload, cfg));
+            } else {
+                new FillTask(web, payload, cfg).run();
+            }
+        }
+    }
+
+    /** Receives the tap plan from the page and starts playing it on the UI thread. */
+    private static final class TapPlanned implements WebRef.JsResult {
+        private final WebRef web;
+        private final String payload;
+        private final Cfg.Snapshot cfg;
+
+        TapPlanned(WebRef web, String payload, Cfg.Snapshot cfg) {
+            this.web = web;
+            this.payload = payload;
+            this.cfg = cfg;
+        }
+
+        @Override
+        public void onValue(String value) {
+            String text = unquote(value);
+            JSONArray taps = null;
+            float dpr = 1f;
+            try {
+                JSONObject o = new JSONObject(text.isEmpty() ? "{}" : text);
+                dpr = (float) o.optDouble("dpr", 1d);
+                taps = o.optJSONArray("taps");
+            } catch (Throwable ignored) {
+            }
+            android.view.View view = web.raw() instanceof android.view.View
+                    ? (android.view.View) web.raw() : null;
+            if (view == null || taps == null || taps.length() == 0) {
+                Logx.i("touch: no native taps, fill only");
+                new FillTask(web, payload, cfg).run();
+                return;
+            }
+            if (view.getWidth() <= 0 || view.getHeight() <= 0) {
+                // Not laid out (or hidden): touch coordinates would be meaningless.
+                Logx.w("touch: webview has no size, fill only");
+                new FillTask(web, payload, cfg).run();
+                return;
+            }
+            Logx.i("touch: plan " + taps.length() + " tap(s) dpr=" + dpr
+                    + " view=" + view.getWidth() + "x" + view.getHeight());
+            Ui.later(new TapSeq(web, view, payload, cfg, taps, dpr), 60L);
+        }
+    }
+
+    /**
+     * Plays a tap plan: DOWN, then UP 55-95 ms later (a finger tap, well below the long-press
+     * timeout), a 110-180 ms pause, then the next point.  The landing point is the reported box
+     * centre plus a small random jitter inside the target.  After the last tap fill() runs to
+     * verify what the page recorded; anything the touch did not select stays for the script
+     * fallback in fill().
+     */
+    private static final class TapSeq implements Runnable {
+        private final WebRef web;
+        private final android.view.View view;
+        private final String payload;
+        private final Cfg.Snapshot cfg;
+        private final JSONArray taps;
+        private final float dpr;
+        private final java.util.Random rnd = new java.util.Random();
+        private int index;
+        private boolean up;
+        private long downTime = -1L;
+        private int x;
+        private int y;
+
+        TapSeq(WebRef web, android.view.View view, String payload, Cfg.Snapshot cfg,
+               JSONArray taps, float dpr) {
+            this.web = web;
+            this.view = view;
+            this.payload = payload;
+            this.cfg = cfg;
+            this.taps = taps;
+            this.dpr = dpr;
+        }
+
+        @Override
+        public void run() {
+            if (index >= taps.length()) {
+                Logx.i("touch: " + taps.length() + " tap(s) sent");
+                new FillTask(web, payload, cfg).run();
+                return;
+            }
+            JSONObject t = taps.optJSONObject(index);
+            if (t == null) {
+                index++;
+                up = false;
+                Ui.later(this, 5L);
+                return;
+            }
+            if (!up) {
+                float cx = (float) t.optDouble("x", 0d);
+                float cy = (float) t.optDouble("y", 0d);
+                float w = (float) t.optDouble("w", 0d);
+                float h = (float) t.optDouble("h", 0d);
+                float jx = (rnd.nextFloat() * 2f - 1f) * Touch.jitterRange(w, dpr, 0.22f);
+                float jy = (rnd.nextFloat() * 2f - 1f) * Touch.jitterRange(h, dpr, 0.22f);
+                x = Touch.clamp(Touch.localX(cx, w, dpr, jx), view.getWidth());
+                y = Touch.clamp(Touch.localY(cy, h, dpr, jy), view.getHeight());
+                downTime = Touch.down(view, x, y);
+                up = true;
+                Ui.later(this, 55L + rnd.nextInt(40));
+            } else {
+                Touch.up(view, downTime, x, y);
+                Logx.i("touch: tap " + t.optString("qid", "?") + ":" + t.optString("key", "?")
+                        + " at " + x + "," + y);
+                index++;
+                up = false;
+                Ui.later(this, 110L + rnd.nextInt(70));
+            }
         }
     }
 

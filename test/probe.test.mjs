@@ -644,6 +644,64 @@ console.log('probe: changing a single-choice answer');
         'clicks on old option = ' + oldOptionClicks);
 }
 
+// -------------------------------------------------------------- native touch tap plan
+console.log('probe: tapPlan (native touch coordinates)');
+{
+    const domT = new JSDOM(PHONE_PAGE, {url: 'https://exm-mayuan-ans.chaoxing.com/exam/test/reVersionTestStartNew', runScripts: 'outside-only', pretendToBeVisual: true});
+    const tw = domT.window;
+    const td = domT.window.document;
+    // fake layout: give each label a real box (jsdom has no layout engine)
+    const boxes = {'answer887516A': [100, 300, 600, 100], 'answer887516B': [100, 420, 600, 100],
+        'answer887516C': [100, 540, 600, 100], 'answer887516D': [100, 660, 600, 100]};
+    td.querySelectorAll('label[for]').forEach((lab) => {
+        const b = boxes[lab.getAttribute('for')];
+        lab.getBoundingClientRect = () => ({left: b[0], top: b[1], width: b[2], height: b[3],
+            right: b[0] + b[2], bottom: b[1] + b[3], x: b[0], y: b[1]});
+    });
+    td.querySelectorAll('label[for]').forEach((lab) => {
+        lab.addEventListener('click', () => {
+            const inp = td.getElementById(lab.getAttribute('for'));
+            if (inp && inp.type === 'radio') {
+                td.querySelectorAll('label[for]').forEach((x) => x.classList.remove('zpchecked'));
+                lab.classList.add('zpchecked');
+                inp.checked = true;
+            }
+        });
+    });
+    tw.eval(probe);
+    const plan = JSON.parse(tw.__lumen.tapPlan(JSON.stringify({answers: [{qid: '887516', type: 0, answer: 'B'}]})));
+    check('tapPlan ok', plan.ok === 1, JSON.stringify(plan).slice(0, 120));
+    check('tapPlan one tap for single choice B', plan.taps.length === 1 && plan.taps[0].key === 'B',
+        JSON.stringify(plan.taps));
+    if (plan.taps.length === 1) {
+        const tp = plan.taps[0];
+        check('tap point is the centre of the option label box',
+            Math.round(tp.x) === 400 && Math.round(tp.y) === 470 && tp.w === 600 && tp.h === 100,
+            JSON.stringify(tp));
+    }
+    // simulate the native touch having selected B (prettyCheckboxes click handler) -> plan is empty
+    td.querySelector('label[for="answer887516B"]').click();
+    const plan2 = JSON.parse(tw.__lumen.tapPlan(JSON.stringify({answers: [{qid: '887516', type: 0, answer: 'B'}]})));
+    check('tapPlan skips an option already selected with a visual mark', plan2.taps.length === 0,
+        JSON.stringify(plan2.taps));
+    // stale state: radio checked but no visual mark -> one repair tap
+    const domU = new JSDOM(PHONE_PAGE, {url: 'https://exm-mayuan-ans.chaoxing.com/x', runScripts: 'outside-only', pretendToBeVisual: true});
+    const uw = domU.window;
+    const ud = domU.window.document;
+    ud.querySelectorAll('label[for]').forEach((lab) => {
+        const b = boxes[lab.getAttribute('for')];
+        lab.getBoundingClientRect = () => ({left: b[0], top: b[1], width: b[2], height: b[3], right: b[0] + b[2], bottom: b[1] + b[3], x: b[0], y: b[1]});
+    });
+    ud.getElementById('answer887516B').checked = true;
+    uw.eval(probe);
+    const plan3 = JSON.parse(uw.__lumen.tapPlan(JSON.stringify({answers: [{qid: '887516', type: 0, answer: 'B'}]})));
+    check('tapPlan repairs a checked radio without a visual mark', plan3.taps.length === 1 && plan3.taps[0].key === 'B',
+        JSON.stringify(plan3.taps));
+    // text questions are left to fill() and produce no taps
+    const plan4 = JSON.parse(uw.__lumen.tapPlan(JSON.stringify({answers: [{qid: '887516', type: 2, answer: 'a|b'}]})));
+    check('tapPlan leaves text questions alone', plan4.taps.length === 0, JSON.stringify(plan4.taps));
+}
+
 console.log('');
 if (failures === 0) {
     console.log('ALL CHECKS PASSED');
