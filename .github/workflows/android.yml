@@ -14,19 +14,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          # setup-android v3 asked sdkmanager for the retired "tools" package and failed with
+          # "Failed to find package 'tools'"; v4 no longer installs it.  Install what the build
+          # actually needs (compileSdk 35 / build-tools 34) instead of relying on the image.
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Unit tests
         run: ./gradlew test --stacktrace
@@ -40,7 +45,7 @@ jobs:
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GouTouJunShi-release
           path: app/build/outputs/apk/release/*.apk
