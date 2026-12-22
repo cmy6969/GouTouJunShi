@@ -34,7 +34,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Unit tests
-        run: ./gradlew test --stacktrace
+        run: |
+          # Some checkouts lose the executable bit of the wrapper (the repo was first committed
+          # from Android shared storage); without it ./gradlew exits with code 126.
+          chmod +x gradlew
+          ./gradlew test --stacktrace
 
       - name: JS tests
         run: |
