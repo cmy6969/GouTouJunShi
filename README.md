@@ -3,24 +3,20 @@
 一个只作用于「学习通」（`com.chaoxing.mobile`）的 Xposed 模块，内部代号 **Lumen**。提供题库/AI 自动答题、检测器对抗、开屏广告拦截和设置界面。适用于已解锁 Xposed/LSPosed 环境、并仅用于个人学习辅助的场景。
 
 - 包名：`com.goutou.junshi`
-- 版本：1.5.0（versionCode 12）
+- 版本：1.1.0（versionCode 10）
 - 作用域：仅 `com.chaoxing.mobile`
 - 要求：Android 8.0+（minSdk 26），Xposed API 82+（LSPosed 等）
 
 
-> 1.5.0 变更：**音量加键 = 重新向 AI 请求**。在答题页按音量＋ 会忽略结果缓存、跳过题库（AXE/本地/自定义），直接让 AI 模型重新回答当前页题目并用新答案覆盖填写；音量− 仍是原来的答题键。若把 `volume_key` 设为 `up`/`both`，音量＋ 仍按答题键处理。相关日志：`volume key: re-ask AI current page`、`answer: re-ask — bypassing cache and banks, asking AI again`、`ai: re-ask hit <qid>`。
+> **1.1.0（versionCode 10）** 版本号重新从 1.1.0 起算（上一版为 1.0.3）。本版要点：
 >
-> 1.4.0 变更：选择题改为**模拟真实用户触屏点击**——答题前页面先给出每个待选选项的可点击区域（`__lumen.tapPlan()`），原生侧在 WebView 上注入 `SOURCE_TOUCHSCREEN` 的 `MotionEvent`（DOWN → 55-95ms 后 UP，落点为选项框中心加小范围随机抖动），经 WebView 自己的触摸分发链路产生受信任的 pointer/touch/click 事件；之后仍由 `fill()` 回读校验，触摸没点中的选项再由脚本模拟点击兜底。开关为 `answer.touch_tap`（默认开，设置页「触屏点击选项（更接近真人）」）。
->
-> 1.3.0 变更：修复页面结构诊断——原 `Js.DUMP` 拼接字符串多了一个 `}`，脚本解析失败导致自动导出/双击音量键导出永远返回 `null`；现在结构报告改由 `probe.js` 的 `__lumen.diag()` 生成（复用扫描同一套识别逻辑），`Js.DUMP` 只保留一行调用，并加入回归测试验证该表达式可解析。同时修复：`answerField()` 不再误匹配同名的选项 radio；iframe 内的 `<label for>` 改用所属文档查找；单选改选时不再对旧 radio 做无效点击；重装/清数据后设置页采纳学习通配置会同步写回本地；`__lumen` 版本升至 v4 并允许同页重新注入。
->
-> 1.2.2 变更：修复「手机端考试」页面（`exm-mayuan-ans.chaoxing.com` 的 `reVersionTestStartNew`，prettyCheckboxes 风格）不显示选中的问题——该页原生单选被隐藏、可见控件是 `<label for>`，页面自己的点击处理会给 label 加 `zpchecked` 类；现在脚本优先点击关联 label、默认选择器包含 `.zm_key li label` / `.zpchecked`，并且状态检测区分「真实 input:checked」与「视觉标记」，遇到“radio 已勾选但页面无任何标记”的错位状态会重新点击把视觉同步过来。
->
-> 1.2.1 变更：修复宿主私有日志 `cache/lumen.log` 从未真正创建的问题——`RandomAccessFile` 的 mode 只接受 `r/rw/rws/rwd`，`"a"` 会抛异常并被静默吞掉，现改用 `FileOutputStream(file, true)` 追加并在失败时向 Xposed 日志报告一次。
->
-> 1.2.0 变更：答题链路加入**页面改版自动适配**——题目/选项/题型优先用原生控件与隐藏字段锚点识别（类名选择器降级为补充信号），可从点击结果自动学习未知的选中样式，支持运行时下发选择器规则，扫描/填写失败自动导出 DOM，并在结构无法识别时用截图视觉兜底。详见下文「页面改版自动适配」。
->
-> 1.1.0 变更：已移除所有监考对抗功能（人脸采集停用、屏幕监控上报屏蔽、监考事件拦截、防截屏解除、网页可见性/焦点伪造）。保留的「反检测」只针对**避免宿主检测模块、Root、Xposed 环境**本身，以及隐藏注入脚本的自动化标记。是否在考试中使用由用户自行判断并承担相应合规责任。
+> - 已移除所有监考对抗功能（人脸采集停用、屏幕监控上报屏蔽、监考事件拦截、防截屏解除、网页可见性/焦点伪造）。保留的「反检测」只针对**避免宿主检测模块、Root、Xposed 环境**本身，以及隐藏注入脚本的自动化标记。是否在考试中使用由用户自行判断并承担相应合规责任。
+> - 答题改为**模拟用户操作**：选择题优先向 WebView 注入 `SOURCE_TOUCHSCREEN` 的 `MotionEvent`（`touch_tap`，DOWN/UP 间隔 55–95ms、落点带随机抖动），失败回退脚本模拟点击；填空/简答模拟聚焦+编辑命令键入；只由页面自身事件处理逻辑更新状态。
+> - 页面改版自动适配：题目/选项/题型优先用原生控件与隐藏字段锚点识别（类名选择器为补充），未知选中样式可从点击差异自动学习，运行时规则 `probe_rules`，失败自动导出结构，结构无法识别时截图视觉兜底（`blind_vision`）。
+> - 兼容「手机端考试」（prettyCheckboxes：`<label for>` + `.zpchecked`）。
+> - **音量＋**：在答题页重新向 AI 请求（忽略缓存与题库）；音量− 仍为答题键。
+> - 修复：宿主日志 `lumen.log` 写入；结构诊断脚本 `Js.DUMP` 语法错误；`answerField()` 误匹配选项 radio；iframe 内 label 查找；单选改选时对旧 radio 的无效点击；重装/清数据后采纳宿主配置写回本地。
+> - 构建：标准 Gradle 工程（AGP 8.7.3 / Gradle 8.11.1，`compileSdk 35` / `targetSdk 34` / `minSdk 26`），JUnit + jsdom 测试，CI 工作流。
 
 ## 功能
 
@@ -35,7 +31,7 @@
 - 扫描不到题目或回填失败时会自动把页面结构导出到日志（每 30 秒最多一次）；页面结构无法识别但仍能在正文里看到题型、页面上有原生单选/多选题组时，若配置了视觉模型且开启 `blind_vision`，会截图交给视觉模型并按其给出的字母直接点击选项。
 - 未命中时可查看运行日志定位解析或题库问题。
 
-### 页面改版自动适配（1.2.0）
+### 页面改版自动适配
 
 学习通改版时最先变化的是混淆类名与隐藏字段名，`probe.js` 因此按「稳定信号优先」的顺序识别页面：
 
@@ -161,8 +157,8 @@ Android SDK 路径可以通过环境变量 `ANDROID_HOME` / `ANDROID_SDK_ROOT` �
 版本号只在 `app/build.gradle` 维护：
 
 ```groovy
-versionCode 12
-versionName '1.5.0'
+versionCode 10
+versionName '1.1.0'
 ```
 
 ### 发布签名
